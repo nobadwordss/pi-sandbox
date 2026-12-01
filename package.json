@@ -1,6 +1,6 @@
 {
   "name": "pi-sandbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Opt-in Bubblewrap sandbox for Pi's Bash and file tools on Fedora x86-64.",
   "license": "UNLICENSED",
   "type": "module",

@@ -62,7 +62,7 @@ export function fileIO(policy: Policy, path: string, signal?: AbortSignal, grant
 		if (op === "mime") args.push("--ro-bind", join(sdkDir!, "dist/utils/mime.js"), "/tmp/.pi-mime.mjs");
 		if (["ls", "find", "grep"].includes(op)) args.push("--ro-bind", sdkDir!, "/tmp/.pi-sdk",
 			"--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/tmp/.pi-agent");
-		args.push("--", mountedLauncher, "exec /usr/bin/node /tmp/.pi-file-io.mjs");
+		args.push("--", mountedLauncher, "--exec", "/usr/bin/node", "/tmp/.pi-file-io.mjs");
 		const child = spawn("/usr/bin/bwrap", args, { cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe", grant?.fd ?? "ignore"] });
 		let diagnostic = "";
 		let failure: Error | undefined;
@@ -117,7 +117,7 @@ export async function registerSandboxFiles(pi: ExtensionAPI, getPolicy: () => Po
 	let lastDialog: Promise<unknown> = Promise.resolve();
 
 	async function run<T>(tool: FileTool, path: string, signal: AbortSignal | undefined, ctx: ExtensionContext,
-		execute: (path: string, io: ReturnType<typeof fileIO>) => Promise<T>) {
+		execute: (path: string, io: ReturnType<typeof fileIO>, workspace: string) => Promise<T>) {
 		const policy = getPolicy();
 		let grant: Grant | undefined;
 		try {
@@ -125,19 +125,17 @@ export async function registerSandboxFiles(pi: ExtensionAPI, getPolicy: () => Po
 			if (confirm) {
 				const denied = `Sandbox denied ${tool} on ${JSON.stringify(target)}`;
 				if (!ctx.hasUI || !["rpc", "tui"].includes(ctx.mode)) throw new Error(denied);
-				grant = pinGrant(target, tool);
-				// TUI and RPC clients may display only one permission dialog at a time.
+				// Ask before pinning so a declined prompt never probes host existence or holds an FD.
 				const dialog = lastDialog.then(() => {
 					signal?.throwIfAborted();
 					return ctx.ui.confirm("Sandbox permission", `Allow ${tool} on ${JSON.stringify(target)}?`, signal ? { signal } : {});
 				});
 				lastDialog = dialog.catch(() => {});
-				if (await dialog !== true) {
-					throw new Error(denied);
-				}
+				if (await dialog !== true) throw new Error(denied);
+				grant = pinGrant(target, tool);
 			}
 			signal?.throwIfAborted();
-			return await execute(pathToFileURL(target).href, fileIO(policy, target, signal, grant, sdkDir));
+			return await execute(pathToFileURL(target).href, fileIO(policy, target, signal, grant, sdkDir), policy.workspace);
 		} catch (err) {
 			block(err instanceof Error ? err.message : String(err));
 			throw err;
@@ -145,21 +143,23 @@ export async function registerSandboxFiles(pi: ExtensionAPI, getPolicy: () => Po
 	}
 
 	const read = sdk.createReadToolDefinition(cwd);
-	pi.registerTool({ ...read, execute: (id, args, signal, update, ctx) => run("read", args.path, signal, ctx, (path, operations) =>
-		sdk.createReadToolDefinition(cwd, { operations, autoResizeImages: pi.getSettings().images?.autoResize ?? true })
+	pi.registerTool({ ...read, execute: (id, args, signal, update, ctx) => run("read", args.path, signal, ctx, (path, operations, workspace) =>
+		sdk.createReadToolDefinition(workspace, { operations, autoResizeImages: pi.getSettings().images?.autoResize ?? true })
 			.execute(id, { ...args, path }, signal, update, ctx)) });
-	pi.registerTool({ ...sdk.createWriteToolDefinition(cwd), execute: (id, args, signal, update, ctx) => run("write", args.path, signal, ctx, (path, operations) =>
-		sdk.createWriteToolDefinition(cwd, { operations }).execute(id, { ...args, path }, signal, update, ctx)) });
+	pi.registerTool({ ...sdk.createWriteToolDefinition(cwd), execute: (id, args, signal, update, ctx) => run("write", args.path, signal, ctx, (path, operations, workspace) =>
+		sdk.createWriteToolDefinition(workspace, { operations }).execute(id, { ...args, path }, signal, update, ctx)) });
 	const edit = sdk.createEditToolDefinition(cwd);
 	pi.registerTool({ ...edit,
 		// Pi's eager TUI diff preview reads the original on the host before approval.
 		// Render the header now and let renderResult display the actual sandbox diff.
 		renderCall: (args, theme, context) => edit.renderCall!({ path: args.path, edits: [] }, theme, context),
-		execute: (id, args, signal, update, ctx) => run("edit", args.path, signal, ctx, (path, io) =>
-			sdk.createEditToolDefinition(cwd, { operations: { ...io, access: io.editAccess } })
+		execute: (id, args, signal, update, ctx) => run("edit", args.path, signal, ctx, (path, io, workspace) =>
+			sdk.createEditToolDefinition(workspace, { operations: { ...io, access: io.editAccess } })
 				.execute(id, { ...args, path }, signal, update, ctx)) });
-	const search = (name: string) => (_id: string, args: unknown, signal?: AbortSignal) =>
-		fileIO(getPolicy(), "/", signal, undefined, sdkDir).search(name, args);
+	const search = (name: string) => async (_id: string, args: unknown, signal?: AbortSignal) => {
+		try { return await fileIO(getPolicy(), "/", signal, undefined, sdkDir).search(name, args); }
+		catch (err) { block(err instanceof Error ? err.message : String(err)); throw err; }
+	};
 	pi.registerTool({ ...sdk.createLsToolDefinition(cwd), defaultActive: false, execute: search("ls") });
 	pi.registerTool({ ...sdk.createFindToolDefinition(cwd), defaultActive: false, execute: search("find") });
 	pi.registerTool({ ...sdk.createGrepToolDefinition(cwd), defaultActive: false, execute: search("grep") });

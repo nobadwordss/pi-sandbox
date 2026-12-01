@@ -7,11 +7,12 @@ import { fileURLToPath } from "node:url";
 import type { BashOperations, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 export const hiddenPaths = [
-	".ssh", ".gnupg", ".codex", ".pi/agent/auth.json", ".claude/.credentials.json",
-	".config/gh", ".paseo", ".local/share/keyrings", ".netrc", ".npmrc", ".git-credentials",
+	".ssh", ".gnupg", ".codex", ".gemini", ".pi/agent/auth.json", ".pi/agent/sessions", ".pi/agent/trust.json",
+	".claude/.credentials.json", ".claude/settings.json", ".claude/projects", ".claude.json",
+	".config/gh", ".paseo", ".local/share/keyrings", ".netrc", ".npmrc", ".git-credentials", ".config/git/credentials",
 	".aws", ".docker/config.json", ".mozilla", ".config/mozilla", ".config/google-chrome", ".config/chromium",
-	".config/BraveSoftware", ".thunderbird", ".kube", ".cargo/credentials.toml", ".pypirc",
-	".claude.json", ".config/gcloud", ".azure", ".config/rclone",
+	".config/BraveSoftware", ".thunderbird", ".kube", ".cargo/credentials.toml", ".cargo/credentials", ".pypirc",
+	".config/gcloud", ".azure", ".config/rclone", ".bash_history", ".zsh_history", ".local/share/fish/fish_history",
 ];
 const sourceFile = fileURLToPath(import.meta.url);
 const shellLauncher = join(dirname(sourceFile), "libexec/sandbox-shell");
@@ -33,25 +34,25 @@ function canonical(path: string): string {
 
 export function layout(cwd: string, home = homedir(), source = sourceFile) {
 	const workspace = realpathSync.native(cwd);
+	const realHome = realpathSync.native(home);
 	const secrets = hiddenPaths.map(name => canonical(join(home, name)));
 	// Paseo places worktrees below its private state directory. Reveal only the selected checkout.
-	const worktrees = join(realpathSync.native(home), ".paseo/worktrees");
+	const worktrees = join(realHome, ".paseo/worktrees");
 	const containsWorkspace = (secret: string) => inside(workspace, secret);
-	if (workspace === "/" || workspace === "/tmp" || inside(workspace, "/run") || secrets.some(secret => containsWorkspace(secret) &&
-		!(secret === dirname(worktrees) && workspace !== worktrees && inside(workspace, worktrees)))) {
+	if (workspace === "/" || workspace === "/home" || workspace === realHome || workspace === "/tmp" || inside(workspace, "/run") ||
+		secrets.some(secret => containsWorkspace(secret) &&
+			!(secret === dirname(worktrees) && workspace !== worktrees && inside(workspace, worktrees)))) {
 		throw new Error("Unsafe sandbox workspace: " + workspace);
 	}
 	const git = join(workspace, ".git");
-	const gitDir = lstatSync(git, { throwIfNoEntry: false })?.isDirectory();
-	const guards = [join(workspace, ".pi"), ...(gitDir ? [join(git, "config"), join(git, "hooks")] : [git])];
+	const gitStat = lstatSync(git, { throwIfNoEntry: false });
+	const guards = [join(workspace, ".pi"), ...(gitStat?.isDirectory() ? [join(git, "config"), join(git, "hooks")] : gitStat ? [git] : [])];
 	const extension = realpathSync.native(source);
-	for (const path of [extension, join(dirname(sourceFile), "sandbox-files.ts"), dirname(shellLauncher)]) {
+	const extDir = dirname(extension);
+	for (const path of [extension, join(extDir, "sandbox-files.ts"), join(extDir, "libexec"), join(extDir, "../package.json")]) {
 		if (path === workspace) throw new Error("Sandbox launcher directory cannot be the writable workspace");
-		if (inside(path, workspace)) guards.push(path);
+		if (inside(path, workspace) && (path === extension || lstatSync(path, { throwIfNoEntry: false }))) guards.push(path);
 	}
-	// A local Pi package's manifest selects the code loaded in the next session.
-	const manifest = join(dirname(sourceFile), "../package.json");
-	if (inside(manifest, workspace) && lstatSync(manifest, { throwIfNoEntry: false })) guards.push(manifest);
 	return { workspace, home, secrets, guards };
 }
 
@@ -70,11 +71,12 @@ export function checkPath(tool: "read" | "write" | "edit", input: string, policy
 	}
 	const target = canonical(absolute);
 	if (tool === "read") {
-		// Pin an existing spelling so Pi's missing-file Unicode fallback cannot open a different file.
-		statSync(target);
 		const secret = policy.secrets.some(s => inside(target, s) &&
 			!(inside(policy.workspace, s) && inside(target, policy.workspace)));
-		return { target, confirm: secret };
+		if (secret) return { target, confirm: true };
+		// Pin an existing spelling so Pi's missing-file Unicode fallback cannot open a different file.
+		statSync(target);
+		return { target, confirm: false };
 	}
 	const guarded = policy.guards.some(g => inside(absolute, g) || inside(target, canonical(g)));
 	return { target, confirm: !inside(target, policy.workspace) || guarded ||
@@ -180,7 +182,7 @@ export function sandboxOperations(getPolicy: () => Layout, network: () => boolea
 			try {
 				const exitCode = await new Promise<number>((ok, fail) => {
 					child.once("error", fail);
-					child.once("close", (code, sig) => ok(code ?? (sig ? 128 + constants.signals[sig] : 1)));
+					child.once("close", (code, sig) => ok(code ?? (sig ? 128 + (constants.signals[sig] ?? 0) : 1)));
 				});
 				if (signal?.aborted) throw new Error("aborted");
 				if (expired) throw new Error(`timeout:${timeout}`);

@@ -9,10 +9,10 @@ Fedora on x86-64, Pi 1.7.0, Node.js 22.19 or newer, `/usr/bin/bwrap`, and a Linu
 ## Install
 
 ```sh
-pi install git:github.com/nobadwordss/pi-sandbox@v0.1.0
+pi install git:github.com/nobadwordss/pi-sandbox@v0.2.0
 ```
 
-Use `pi install --local git:github.com/nobadwordss/pi-sandbox@v0.1.0` for a trusted project-only install, or `pi -e git:github.com/nobadwordss/pi-sandbox@v0.1.0` to try it for one session. For a development checkout, run `pi install /path/to/pi-sandbox` using the directory that contains this package's `package.json`. Remove any old direct `sandbox.ts` entry so Pi does not load the extension twice.
+Use `pi install --local git:github.com/nobadwordss/pi-sandbox@v0.2.0` for a trusted project-only install, or `pi -e git:github.com/nobadwordss/pi-sandbox@v0.2.0` to try it for one session. For a development checkout, run `pi install /path/to/pi-sandbox` using the directory that contains this package's `package.json`. Remove any old direct `sandbox.ts` entry so Pi does not load the extension twice.
 
 Start a fresh Pi or Paseo session and run `/sandbox status` to check that the extension loaded. It does not test kernel support. Before relying on isolation, also run a harmless Bash command to check the launcher.
 

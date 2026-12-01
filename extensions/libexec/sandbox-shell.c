@@ -11,6 +11,7 @@
 #include <linux/seccomp.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -56,6 +57,8 @@ static int install_seccomp(void)
 		SYSCALL_ERROR(request_key, EPERM),
 		SYSCALL_ERROR(bpf, EPERM),
 		SYSCALL_ERROR(perf_event_open, EPERM),
+		SYSCALL_ERROR(io_uring_setup, EPERM),
+		SYSCALL_ERROR(userfaultfd, EPERM),
 
 		/* Both legacy calls take their flags in argument zero on x86-64. */
 		IF_EQUAL(SYS_clone, 2, 0),
@@ -76,12 +79,13 @@ static int install_seccomp(void)
 
 int main(int argc, char **argv)
 {
-	if (argc != 2) {
+	int direct = argc >= 3 && strcmp(argv[1], "--exec") == 0;
+	if (!direct && argc != 2) {
 		fputs("sandbox-shell: expected one bash command\n", stderr);
 		return 1;
 	}
 	const struct landlock_ruleset_attr rules = {
-		.scoped = LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET,
+		.scoped = LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | LANDLOCK_SCOPE_SIGNAL,
 		.handled_access_fs = LANDLOCK_ACCESS_FS_RESOLVE_UNIX | LANDLOCK_ACCESS_FS_REFER,
 	};
 	int fd = syscall(SYS_landlock_create_ruleset, &rules, sizeof(rules), 0);
@@ -105,7 +109,12 @@ int main(int argc, char **argv)
 		perror("sandbox-shell: cannot install seccomp filter");
 		return 1;
 	}
-	execl("/bin/bash", "bash", "--noprofile", "--norc", "-c", argv[1], (char *)NULL);
-	perror("sandbox-shell: /bin/bash");
+	if (direct) {
+		execv(argv[2], &argv[2]);
+		perror("sandbox-shell: exec");
+	} else {
+		execl("/bin/bash", "bash", "--noprofile", "--norc", "-c", argv[1], (char *)NULL);
+		perror("sandbox-shell: /bin/bash");
+	}
 	return 1;
 }
