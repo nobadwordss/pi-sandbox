@@ -1,26 +1,45 @@
 {
-  "name": "pi-sandbox",
-  "version": "0.2.0",
+  "name": "@nobadwords/pi-sandbox",
+  "version": "0.2.1",
   "description": "Opt-in Bubblewrap sandbox for Pi's Bash and file tools on Fedora x86-64.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nobadwordss/pi-sandbox.git"
   },
-  "keywords": ["pi-package", "pi-coding-agent", "sandbox", "bubblewrap"],
-  "os": ["linux"],
-  "cpu": ["x64"],
-  "engines": { "node": ">=22.19" },
-  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "sandbox",
+    "bubblewrap"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "engines": {
+    "node": ">=22.19"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
   "files": [
     "extensions/sandbox.ts",
     "extensions/sandbox-files.ts",
     "extensions/libexec/file-io.mjs",
     "extensions/libexec/sandbox-shell",
-    "extensions/libexec/sandbox-shell.c"
+    "extensions/libexec/sandbox-shell.c",
+    "CHANGELOG.md"
   ],
   "pi": {
-    "extensions": ["./extensions/sandbox.ts"]
+    "extensions": [
+      "./extensions/sandbox.ts"
+    ]
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
